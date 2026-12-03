@@ -955,7 +955,7 @@ async function enrichTask(req, item) {
  * dependency). Subtasks are read only for their counts. Other callers get the full task.
  */
 const TASK_LIST_FIELDS = [
-  '_id', 'title', 'description', 'status', 'priority', 'dueDate', 'projectId', 'milestoneId', 'assignedTo',
+  '_id', 'title', 'description', 'status', 'priority', 'dueDate', 'startDate', 'hoursEstimate', 'projectId', 'milestoneId', 'assignedTo',
   'assigneeName', 'createdBy', 'followers', 'subtasks._id', 'subtasks.isCompleted', 'dependsOnTaskId',
   'isRecurring', 'recurringInterval', 'interval', 'isArchived', 'clientFeedbackStatus', 'clientSatisfied',
   'clientFeedbackNotes', 'notifyClientOnCompletion', 'clientNotifiedAt', 'clientNotifiedEmail', 'createdAt', 'updatedAt'
@@ -1149,7 +1149,21 @@ async function getById(req, id) {
   return enrichTask(req, task);
 }
 
-async function create(req, input) {
+/** CRM 3.81.0: an error with a code the screens / mobile app can react to. */
+function codedError(message, status, code) {
+  const error = appError(message, status);
+  error.code = code;
+  return error;
+}
+
+const TASK_HOURS_REQUIRED_MESSAGE = 'Estimated work hours are required (more than 0).';
+
+/**
+ * @param {object} [options] server-side only (never from the request body):
+ *   system: true → automatic creation (project template): no hours or date rules;
+ *   skipHoursCheck: true → no hours rule (task template instantiate), dates are still checked.
+ */
+async function create(req, input, options = {}) {
   const Task = getTaskModel(req);
   const tenantId = resolveTenantId(req);
   const userId = resolveUserId(req);
@@ -1218,6 +1232,32 @@ async function create(req, input) {
     null
   );
 
+  // CRM 3.81.0: estimated hours and date rules, only for a real project and a manual creation.
+  const ProjectRules = require('./project-rules.service');
+  const hoursEstimate = Math.max(0, Number(input.hoursEstimate) || 0);
+  let hoursIncrease = null;
+  if (ProjectRules.isRealProject(project) && !options.system) {
+    const rules = await ProjectRules.loadRules(req);
+    if (rules.dates) {
+      ProjectRules.assertTaskDates({
+        start: input.startDate,
+        due: input.dueDate,
+        changed: { start: Boolean(input.startDate), due: Boolean(input.dueDate) },
+        project,
+        timeZone: rules.timeZone
+      });
+    }
+    if (rules.hours && !options.skipHoursCheck) {
+      if (!(hoursEstimate > 0)) throw codedError(TASK_HOURS_REQUIRED_MESSAGE, 400, 'TASK_HOURS_REQUIRED');
+      hoursIncrease = await ProjectRules.checkProjectHours(req, {
+        project,
+        taskId: null,
+        hours: hoursEstimate,
+        increase: input.increaseProjectHours === true
+      });
+    }
+  }
+
   const task = await Task.create({
     tenantId,
     projectId: String(input.projectId),
@@ -1228,7 +1268,9 @@ async function create(req, input) {
     status,
     priority,
     assignedTo: assignedUserId,
+    startDate: input.startDate ? new Date(input.startDate) : null,
     dueDate: input.dueDate ? new Date(input.dueDate) : null,
+    hoursEstimate,
     followers,
     isRecurring,
     recurringInterval,
@@ -1247,6 +1289,7 @@ async function create(req, input) {
   });
 
   const doc = task.toObject();
+  await require('./project-rules.service').increaseProjectHours(req, project, hoursIncrease, doc.title);
   await AuditService.log(req, {
     action: 'created',
     module: 'task',
@@ -1386,7 +1429,19 @@ async function update(req, id, input) {
     updates.assignedTo = trimmedAssignee;
   }
   if (input.dueDate !== undefined) {
-    updates.dueDate = input.dueDate ? new Date(input.dueDate) : null;
+    const nextDue = input.dueDate ? new Date(input.dueDate) : null;
+    const prevTime = existing.dueDate ? new Date(existing.dueDate).getTime() : null;
+    const nextTime = nextDue && !Number.isNaN(nextDue.getTime()) ? nextDue.getTime() : null;
+    if (prevTime !== nextTime && !require('./task-due-date-request.service').isManagerOrAdmin(req)) {
+      throw appError('Employees cannot directly modify assigned task deadlines. Please submit a Due Date Change Request.', 403);
+    }
+    updates.dueDate = nextDue;
+  }
+  if (input.startDate !== undefined) {
+    updates.startDate = input.startDate ? new Date(input.startDate) : null;
+  }
+  if (input.hoursEstimate !== undefined) {
+    updates.hoursEstimate = Math.max(0, Number(input.hoursEstimate) || 0);
   }
   if (input.notifyClientOnCompletion !== undefined) {
     updates.notifyClientOnCompletion = Boolean(input.notifyClientOnCompletion);
@@ -1462,12 +1517,47 @@ async function update(req, id, input) {
     if (input.recurringNextDate !== undefined) updates.recurringNextDate = input.recurringNextDate ? new Date(input.recurringNextDate) : null;
   }
 
+  // CRM 3.81.0: only a date or the hours that really changed are checked (old records stay editable).
+  const ProjectRules = require('./project-rules.service');
+  let hoursIncrease = null;
+  if (ProjectRules.isRealProject(project)) {
+    const rules = await ProjectRules.loadRules(req);
+    if (rules.dates) {
+      const changed = {
+        start: ProjectRules.dayChanged(input.startDate, existing.startDate, rules.timeZone),
+        due: ProjectRules.dayChanged(input.dueDate, existing.dueDate, rules.timeZone)
+      };
+      if (changed.start || changed.due) {
+        ProjectRules.assertTaskDates({
+          start: input.startDate !== undefined ? input.startDate : existing.startDate,
+          due: input.dueDate !== undefined ? input.dueDate : existing.dueDate,
+          changed,
+          project,
+          timeZone: rules.timeZone
+        });
+      }
+    }
+    const hoursChanged =
+      updates.hoursEstimate !== undefined &&
+      Math.abs(updates.hoursEstimate - (Number(existing.hoursEstimate) || 0)) > 0.001;
+    if (rules.hours && hoursChanged) {
+      if (!(updates.hoursEstimate > 0)) throw codedError(TASK_HOURS_REQUIRED_MESSAGE, 400, 'TASK_HOURS_REQUIRED');
+      hoursIncrease = await ProjectRules.checkProjectHours(req, {
+        project,
+        taskId: id,
+        hours: updates.hoursEstimate,
+        increase: input.increaseProjectHours === true
+      });
+    }
+  }
+
   const task = await Task.findOneAndUpdate(
     { ...baseFilter(req), _id: id },
     { $set: updates },
     { new: true, runValidators: true }
   ).lean();
 
+  await ProjectRules.increaseProjectHours(req, project, hoursIncrease, task ? task.title : '');
   await AuditService.log(req, {
     action: 'updated',
     module: 'task',

@@ -1,0 +1,1 @@
+import{l as r,j as l,m as t}from"./mount-DVMpcFxr.js";var a={},d=t;Object.defineProperty(a,"__esModule",{value:!0});var e=a.default=void 0,o=d(r()),s=l;e=a.default=(0,o.default)((0,s.jsx)("path",{d:"M8 5v14l11-7z"}),"PlayArrow");export{e as d};

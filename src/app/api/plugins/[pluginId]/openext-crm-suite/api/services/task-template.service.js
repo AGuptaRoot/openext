@@ -186,7 +186,7 @@ async function instantiateTemplate(req, id, options = {}) {
     notifyClientOnCompletion: Boolean(options.notifyClientOnCompletion)
   };
 
-  const createdTask = await TaskService.create(req, taskPayload);
+  const createdTask = await TaskService.create(req, taskPayload, { skipHoursCheck: true }); // CRM 3.81.0
 
   const subtasksCreated = [];
   if (Array.isArray(template.subtasks) && template.subtasks.length) {

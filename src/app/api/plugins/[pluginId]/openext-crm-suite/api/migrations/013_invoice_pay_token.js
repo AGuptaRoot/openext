@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 const COLLECTION = 'plugin_openext_crm_suite_invoices';
 
 module.exports = {
@@ -10,7 +12,7 @@ module.exports = {
     if (!connection.db) throw new Error('userDB connection is unavailable');
     const invoices = connection.db.collection(COLLECTION);
 
-    await invoices.createIndex(
+    await ensureIndex(invoices, 
       { payToken: 1 },
       {
         unique: true,

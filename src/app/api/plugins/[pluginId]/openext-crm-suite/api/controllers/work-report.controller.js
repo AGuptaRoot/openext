@@ -43,4 +43,14 @@ async function exportEmployeeReport(req, res) {
   }
 }
 
-module.exports = { listEmployees, getEmployeeReport, exportEmployeeReport };
+/** CRM 3.82.0: the team now (shift status of each person; managers only). */
+async function teamToday(req, res) {
+  try {
+    const data = await WorkReportService.teamToday(req);
+    res.json({ success: true, data, message: 'Team shift status loaded' });
+  } catch (error) {
+    sendError(res, error);
+  }
+}
+
+module.exports = { listEmployees, getEmployeeReport, exportEmployeeReport, teamToday };

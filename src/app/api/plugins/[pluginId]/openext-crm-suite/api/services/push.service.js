@@ -31,6 +31,7 @@ const SLUG_RE = /^[a-z][a-z0-9_]{1,39}$/;
 const PUSH_TYPES = Object.freeze([
   { type: 'lead_assigned', label: 'A lead is assigned to me' },
   { type: 'task_assigned', label: 'A task or subtask is assigned to me (Projects)' },
+  { type: 'due_date_change', label: 'Task due date change requests and decisions (Projects)' },
   { type: 'followup_due', label: 'A follow-up is due soon' },
   { type: 'followup_missed', label: 'A follow-up was missed' },
   { type: 'quotation_accepted', label: 'A quotation is accepted' },
@@ -39,7 +40,9 @@ const PUSH_TYPES = Object.freeze([
   { type: 'booking_confirmed', label: 'A booking is confirmed (Travel)' },
   { type: 'passport_expiry', label: 'A traveller passport expires soon (Travel)' },
   { type: 'timer_reminder', label: 'My shift started and no timer is running (Projects)' },
-  { type: 'shift_over', label: 'My hourly shift is over (Projects)' },
+  { type: 'shift_over', label: 'My hourly shift is over (Projects, older alert: replaced by the overtime question)' },
+  { type: 'overtime_prompt', label: 'My shift ended: overtime question and auto-stop of my timer (Projects)' },
+  { type: 'overtime_review', label: 'Overtime waiting for my approval, and the decision on my overtime (Projects)' },
   { type: 'team_timer_alert', label: 'A team member has not started the timer (Projects, for project leads, managers and admins)' },
   { type: 'other', label: 'Other alerts' }
 ]);

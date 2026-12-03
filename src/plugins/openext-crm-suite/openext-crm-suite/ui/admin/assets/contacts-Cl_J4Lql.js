@@ -1,0 +1,1 @@
+const e=["","Mr","Mrs","Ms","Miss","Dr","Prof"],a=["","Male","Female","Other","Prefer not to say"];function t(r){return r?[r.salutation,r.name].filter(Boolean).join(" ").trim():""}export{e as C,a,t as f};

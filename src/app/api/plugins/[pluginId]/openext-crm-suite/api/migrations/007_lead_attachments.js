@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 const COLLECTION = 'plugin_openext_crm_suite_lead_attachments';
 
 module.exports = {

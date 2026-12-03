@@ -13,9 +13,13 @@
  *     and none is running (one timer at a time is the CRM rule).
  *   - "Your hourly shift is over": once per shift, 5 minutes after the shift ends (up to an hour later, so a
  *     restart never sends an old one); "Please stop your timer" is added when a timer is still running.
- *     The timer is never stopped by the CRM.
+ *     CRM 3.76.0: when the overtime feature is present (model OvertimeSession, overtime.service.js), this
+ *     alert is NOT sent: the overtime job sends the only shift-end message ("Do you want to continue working
+ *     overtime?") and stops the regular timer on "No" or after 10 minutes with no answer. One clear message.
  * Times are the tenant's time zone (Settings → timezone, default Asia/Kolkata). Each alert goes to the bell and
  * the user's phones / browsers (types timer_reminder and shift_over, which the user can switch off).
+ * CRM 3.82.0: the shift is the person's ONE shift from the Shifts page (own shift → role default → old per-project
+ *   shift), so a person in several projects gets one alert per shift (keys per person, not per project).
  * CRM 3.64.6: with each "Start your timer", the people who oversee the work get one information alert (type
  * team_timer_alert, once per member, project and shift): the project's leads (the project's assignees and members
  * with role "lead") and the workspace's admins / managers (CRM roles crm-manager, tenant-admin, admin,
@@ -123,6 +127,8 @@ async function shiftAlertsForTenant(cms, tenantId, now = new Date()) {
   const Task = model(req, 'Task');
   const TimeLog = model(req, 'TimeLog');
   if (!Project || !Member || !Task) return out;
+  // 3.76.0: the overtime job owns the shift-end message (no "please stop your timer" next to the overtime question).
+  const overtimeOwnsShiftEnd = Boolean(model(req, 'OvertimeSession'));
 
   let pq = Project.find({ tenantId, status: 'In Progress', isDeleted: { $ne: true } });
   if (pq && typeof pq.select === 'function') pq = pq.select('_id name assignedTo');
@@ -130,8 +136,9 @@ async function shiftAlertsForTenant(cms, tenantId, now = new Date()) {
   const projects = (await settle(pq)) || [];
   if (!projects.length) return out;
   const projectIds = projects.map((p) => String(p._id));
-  const members = ((await settle(Member.find({ tenantId, projectId: { $in: projectIds }, isDeleted: { $ne: true }, shiftHours: { $gt: 0 } }))) || [])
-    .filter((m) => ID_RE.test(String(m.userId || '')) && TIME_RE.test(String(m.shiftStart || '')));
+  // CRM 3.82.0: every member (not only those with a per-project shift); the shift comes from the Shifts page.
+  const members = ((await settle(Member.find({ tenantId, projectId: { $in: projectIds }, isDeleted: { $ne: true } }))) || [])
+    .filter((m) => ID_RE.test(String(m.userId || '')));
   if (!members.length) return out;
 
   let tq = Task.find({ tenantId, projectId: { $in: [...new Set(members.map((m) => String(m.projectId)))] }, isDeleted: { $ne: true }, status: { $ne: 'Completed' } });
@@ -139,7 +146,18 @@ async function shiftAlertsForTenant(cms, tenantId, now = new Date()) {
   const tasks = (await settle(tq)) || [];
   const hasOpenTask = (m) => tasks.some((t) => String(t.projectId) === String(m.projectId) && same(t.assignedTo, m.userId));
 
-  const userIds = [...new Set(members.map((m) => String(m.userId)))];
+  // One person, one shift, one alert — whatever the number of projects (CRM 3.82.0).
+  const projectsOf = new Map();
+  for (const m of members) {
+    if (!hasOpenTask(m)) continue;
+    const userId = String(m.userId);
+    if (!projectsOf.has(userId)) projectsOf.set(userId, []);
+    if (!projectsOf.get(userId).includes(String(m.projectId))) projectsOf.get(userId).push(String(m.projectId));
+  }
+  const userIds = [...projectsOf.keys()];
+  if (!userIds.length) return out;
+  const shifts = await require('./shift.service').resolveForUsers(req, userIds);
+
   const running = TimeLog ? ((await settle(TimeLog.find({ tenantId, status: 'Running', isDeleted: { $ne: true }, createdBy: { $in: userIds } }))) || []) : [];
   const runningBy = new Set(running.map((r) => String(r.createdBy)));
   // Timers started in the last 2 days (a shift can begin yesterday), to know who already started this shift.
@@ -157,6 +175,10 @@ async function shiftAlertsForTenant(cms, tenantId, now = new Date()) {
     return recent.some((r) => String(r.createdBy) === userId && r.checkInTime && new Date(r.checkInTime).getTime() >= from);
   };
   const nameOf = new Map(projects.map((p) => [String(p._id), text(p.name, 80) || 'Project']));
+  const projectNames = (ids) => {
+    const names = ids.map((id) => nameOf.get(id) || 'Project');
+    return names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
+  };
   const notify = require('./notification.service').notify;
 
   // 3.64.6: who is told when a member has not started the timer (loaded once, only when needed).
@@ -193,31 +215,37 @@ async function shiftAlertsForTenant(cms, tenantId, now = new Date()) {
     return nameCache.get(userId);
   };
 
-  for (const m of members) {
-    if (!hasOpenTask(m)) continue;
-    const userId = String(m.userId);
+  const ShiftService = require('./shift.service');
+  for (const userId of userIds) {
+    const effective = shifts.get(userId);
+    const engine = ShiftService.engineShift(effective);
+    if (!engine) continue;
     const timerRunning = runningBy.has(userId);
-    const due = dueAlert(m, nowWall, timerRunning, startedSince(userId));
+    const due = dueAlert(engine, nowWall, timerRunning, startedSince(userId));
     if (!due) continue;
-    const projectId = String(m.projectId);
-    const project = nameOf.get(projectId) || 'Project';
-    const window = `${m.shiftStart}–${shiftEnd(m.shiftStart, m.shiftHours)}`;
+    if (due.kind === 'over' && overtimeOwnsShiftEnd) continue;
+    const userProjects = projectsOf.get(userId);
+    const single = userProjects.length === 1 ? userProjects[0] : '';
+    const link = single ? `/projects/${single}` : '/tasks';
+    const linkLabel = single ? 'Open project' : 'Open tasks';
+    const where = projectNames(userProjects);
+    const window = effective.label;
     const alert = due.kind === 'remind'
       ? {
           type: 'timer_reminder',
           title: 'Start your timer',
-          message: `Your shift on ${project} started at ${m.shiftStart}. No timer is running yet: start the timer on your task.`,
-          link: `/projects/${projectId}`,
-          linkLabel: 'Open project',
-          key: `timer_reminder:${projectId}:${userId}:${due.shift.dateKey}`
+          message: `Your shift started at ${effective.shiftStart} (${where}). No timer is running yet: start the timer on your task.`,
+          link,
+          linkLabel,
+          key: `timer_reminder:${userId}:${due.shift.dateKey}`
         }
       : {
           type: 'shift_over',
           title: 'Your hourly shift is over',
-          message: `Your hourly shift is over (${project}, ${window}).${timerRunning ? ' Please stop your timer.' : ''}`,
-          link: `/projects/${projectId}`,
-          linkLabel: 'Open project',
-          key: `shift_over:${projectId}:${userId}:${due.shift.dateKey}`
+          message: `Your hourly shift is over (${window}).${timerRunning ? ' Please stop your timer.' : ''}`,
+          link,
+          linkLabel,
+          key: `shift_over:${userId}:${due.shift.dateKey}`
         };
     try {
       const r = await notify(req, { ...alert, userIds: [userId] });
@@ -227,16 +255,18 @@ async function shiftAlertsForTenant(cms, tenantId, now = new Date()) {
     }
     if (due.kind !== 'remind') continue;
     try {
-      const to = (await overseersOf(projectId)).filter((id) => id !== userId).slice(0, OVERSEER_LIMIT);
+      const everyone = new Set();
+      for (const projectId of userProjects) for (const id of await overseersOf(projectId)) everyone.add(id);
+      const to = [...everyone].filter((id) => id !== userId).slice(0, OVERSEER_LIMIT);
       if (!to.length) continue;
       const who = await personName(userId);
       const r = await notify(req, {
         type: 'team_timer_alert',
         title: 'Timer not started',
-        message: `For information: ${who} has not started a timer on ${project}. The shift started at ${m.shiftStart} (${window}).`,
-        link: `/projects/${projectId}`,
-        linkLabel: 'Open project',
-        key: `team_timer_alert:${projectId}:${userId}:${due.shift.dateKey}`,
+        message: `For information: ${who} has not started a timer (${where}). The shift started at ${effective.shiftStart} (${window}).`,
+        link,
+        linkLabel,
+        key: `team_timer_alert:${userId}:${due.shift.dateKey}`,
         userIds: to
       });
       if (r && r.sent) out.team = (out.team || 0) + r.sent;

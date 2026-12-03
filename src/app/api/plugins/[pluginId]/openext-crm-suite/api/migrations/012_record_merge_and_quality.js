@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 const {
   normalizeCompanyName,
   buildCompanyTokens
@@ -46,12 +48,12 @@ module.exports = {
       }
       if (operations.length) await companies.bulkWrite(operations, { ordered: false });
 
-      await companies.createIndex(
+      await ensureIndex(companies, 
         { tenantId: 1, companyTokens: 1 },
         { name: 'companies_tenant_company_tokens' }
       );
-      await companies.createIndex({ tenantId: 1, phone: 1 }, { name: 'companies_tenant_phone' });
-      await companies.createIndex(
+      await ensureIndex(companies, { tenantId: 1, phone: 1 }, { name: 'companies_tenant_phone' });
+      await ensureIndex(companies, 
         { tenantId: 1, mergedIntoId: 1 },
         { name: 'companies_tenant_merged_into' }
       );

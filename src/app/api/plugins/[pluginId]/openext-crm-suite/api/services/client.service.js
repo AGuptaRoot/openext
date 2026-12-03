@@ -1359,11 +1359,11 @@ async function getSummary(req, companyId) {
     const TimeLog = getModel(req, 'TimeLog');
     if (TimeLog) {
       const { start, end } = monthRange();
-      const rows = await TimeLog.find({
+      const rows = await TimeLog.find(require('./time-log.service').countedTime({
         ...base,
         projectId: { $in: projectIds },
         workDate: { $gte: start, $lt: end }
-      })
+      }))
         .select('hours billableAmount isBillable')
         .lean();
 

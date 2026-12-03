@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 /**
  * Migration 016 — Lead activity assignee index
  * Adds tenant + assignedTo + eventDate index for dashboard "My assigned activities".
@@ -14,7 +16,7 @@ module.exports = {
 
     const collection = db.collection('plugin_openext_crm_suite_lead_events');
     try {
-      await collection.createIndex(
+      await ensureIndex(collection, 
         { tenantId: 1, assignedTo: 1, eventDate: 1 },
         { name: 'lead_events_tenant_assigned_date', background: true }
       );

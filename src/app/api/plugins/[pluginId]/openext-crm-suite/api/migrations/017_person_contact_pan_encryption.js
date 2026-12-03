@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 /**
  * Migration 017 — Contact PAN encrypted at rest (CRM 3.64.0)
  * Encrypts plain PAN values of person contacts (bound to each row's tenant), sets panHash (duplicate checks)
@@ -60,7 +62,7 @@ module.exports = {
       /* not there */
     }
     try {
-      await collection.createIndex({ tenantId: 1, panHash: 1 }, { name: 'person_contacts_tenant_pan_hash', background: true });
+      await ensureIndex(collection, { tenantId: 1, panHash: 1 }, { name: 'person_contacts_tenant_pan_hash', background: true });
     } catch (err) {
       if (!String(err.message || '').includes('already exists')) throw err;
     }

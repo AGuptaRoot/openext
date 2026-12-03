@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 const LEADS = 'plugin_openext_crm_suite_leads';
 
 module.exports = {
@@ -14,9 +16,9 @@ module.exports = {
 
     const collection = connection.db.collection(LEADS);
     await collection.updateMany({ pan: { $exists: false } }, { $set: { pan: '' } });
-    await collection.createIndex({ tenantId: 1, email: 1 }, { name: 'leads_tenant_email' });
-    await collection.createIndex({ tenantId: 1, phone: 1 }, { name: 'leads_tenant_phone' });
-    await collection.createIndex({ tenantId: 1, pan: 1 }, { name: 'leads_tenant_pan' });
+    await ensureIndex(collection, { tenantId: 1, email: 1 }, { name: 'leads_tenant_email' });
+    await ensureIndex(collection, { tenantId: 1, phone: 1 }, { name: 'leads_tenant_phone' });
+    await ensureIndex(collection, { tenantId: 1, pan: 1 }, { name: 'leads_tenant_pan' });
     cms.logger.info('Migration 010: lead PAN field and contact validation indexes initialized');
   },
 

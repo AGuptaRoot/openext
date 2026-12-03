@@ -229,6 +229,18 @@ module.exports = {
       }
     }, { logger: cms.logger });
 
+    // Employee Overtime Management: every 1 minute — shift-end +5m prompt & +10m auto-close.
+    CronScheduler.scheduleJob('overtime-sweep', '* * * * *', async () => {
+      try {
+        const r = await require('./services/overtime.service').overtimeSweep(cms);
+        if (r.prompted || r.expired) {
+          cms.logger?.info?.(`[CRM Cron] Overtime sweep: ${r.prompted} prompted, ${r.expired} auto-closed (${r.tenants} tenants)`);
+        }
+      } catch (err) {
+        cms.logger?.warn?.('[CRM Cron] Overtime sweep error:', err?.message || err);
+      }
+    }, { logger: cms.logger });
+
     const activeJobs = CronScheduler.getActiveJobs();
     cms.logger.info(
       `Root CRM boot complete — reminder cron: ${JSON.stringify(activeJobs)}`

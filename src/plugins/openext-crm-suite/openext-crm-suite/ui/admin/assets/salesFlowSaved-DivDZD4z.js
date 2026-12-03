@@ -1,0 +1,1 @@
+import{c as t}from"./index-CKZg_q8x.js";async function n(o,a){try{const e=o==="opportunity"?await t.salesFlowOpportunitySaved(a):await t.salesFlowQuotationSaved(a);return e.data&&e.data.ok===!1?e.data.message||"The extension did not accept the record.":null}catch(e){return e instanceof Error&&e.message?e.message:"The extension could not be reached."}}export{n};

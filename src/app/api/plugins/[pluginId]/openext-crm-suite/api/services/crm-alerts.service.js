@@ -83,7 +83,11 @@ async function leadAssigned(req, lead, previousAssignee = '') {
 function dueText(value) {
   if (!value) return '';
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? '' : `due ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
+  if (Number.isNaN(d.getTime())) return '';
+  const hasTime = d.getUTCHours() !== 0 || d.getUTCMinutes() !== 0;
+  return hasTime
+    ? `due ${d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`
+    : `due ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
 }
 
 async function taskAssigned(req, task, previousAssignee = '', { project = null, subtask = null } = {}) {

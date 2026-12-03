@@ -135,9 +135,30 @@ function validateTaskCreate(body) {
   if (source.dueDate !== undefined) {
     value.dueDate = assertOptionalDate(errors, source.dueDate, 'Due date');
   }
+  applyHoursAndStartFields(source, value, errors);
 
   if (errors.length) return fail(errors);
   return ok(value);
+}
+
+/** CRM 3.81.0: estimated work hours, task start date and the "increase project hours" answer. */
+function applyHoursAndStartFields(source, value, errors) {
+  if (source.hoursEstimate !== undefined && source.hoursEstimate !== null && source.hoursEstimate !== '') {
+    const hours = Number(source.hoursEstimate);
+    if (!Number.isFinite(hours) || hours < 0 || hours > 100000) {
+      errors.push('Estimated work hours must be a number from 0 to 100000');
+    } else {
+      value.hoursEstimate = Math.round(hours * 100) / 100;
+    }
+  }
+  if (source.startDate !== undefined) {
+    value.startDate = source.startDate === null || source.startDate === ''
+      ? null
+      : assertOptionalDate(errors, source.startDate, 'Start date');
+  }
+  if (source.increaseProjectHours !== undefined) {
+    value.increaseProjectHours = source.increaseProjectHours === true || source.increaseProjectHours === 'true';
+  }
 }
 
 function validateTaskUpdate(body) {
@@ -215,6 +236,7 @@ function validateTaskUpdate(body) {
   if (source.dueDate !== undefined) {
     value.dueDate = assertOptionalDate(errors, source.dueDate, 'Due date');
   }
+  applyHoursAndStartFields(source, value, errors);
   if (source.title !== undefined) assertRequired(errors, value.title, 'Title');
   validateTaskLengths(errors, value);
   if (!Object.keys(value).length && !errors.length) errors.push('No supported fields were provided');

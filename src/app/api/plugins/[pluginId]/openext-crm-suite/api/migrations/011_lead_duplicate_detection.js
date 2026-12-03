@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 const { normalizeCompanyName, buildCompanyTokens } = require('../utils/lead-duplicate.util');
 const {
   trimLowerEmail,
@@ -51,7 +53,7 @@ module.exports = {
       }
     }
     if (operations.length) await collection.bulkWrite(operations, { ordered: false });
-    await collection.createIndex(
+    await ensureIndex(collection, 
       { tenantId: 1, companyTokens: 1 },
       { name: 'leads_tenant_company_tokens' }
     );

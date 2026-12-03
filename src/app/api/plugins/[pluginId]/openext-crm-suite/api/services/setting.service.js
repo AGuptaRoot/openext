@@ -22,6 +22,14 @@ const DEFAULT_SETTINGS = [
    * opportunity pipeline switch with it; bulk PUT /settings ignores it.
    */
   { key: 'active_extension', value: 'product', category: 'general' },
+  /** CRM 3.79.0: a forgotten overtime timer stops at expected time + grace, or after the max when no time was given. */
+  { key: 'overtime_autostop_grace_minutes', value: 30, category: 'general' },
+  { key: 'overtime_max_minutes', value: 240, category: 'general' },
+  /** CRM 3.82.0: shift report: a start / stop within this many minutes of the shift is not late / early. */
+  { key: 'shift_late_grace_minutes', value: 10, category: 'general' },
+  /** CRM 3.81.0: task hours must fit the project hours / project and task dates are checked (workspace day). */
+  { key: 'project_task_hours_check', value: true, category: 'general' },
+  { key: 'project_task_date_check', value: true, category: 'general' },
   { key: 'company_state', value: 'Maharashtra', category: 'general' },
   /**
    * CRM 3.56.0: the login page sent in client portal emails (e.g. https://your-site.com/login).
@@ -1094,6 +1102,16 @@ async function updateMany(req, input) {
 
     let saved = value;
     if (key === 'person_lead_types') saved = cleanTypeList(value);
+    if (key === 'overtime_autostop_grace_minutes' || key === 'overtime_max_minutes' || key === 'shift_late_grace_minutes') {
+      const [min, max] = key === 'overtime_max_minutes' ? [30, 1440] : key === 'shift_late_grace_minutes' ? [0, 120] : [0, 240];
+      const n = Math.round(Number(value));
+      if (!Number.isFinite(n) || n < min || n > max) {
+        const error = new Error(`${key} must be a whole number of minutes between ${min} and ${max}`);
+        error.status = 400;
+        throw error;
+      }
+      saved = n;
+    }
     if (key === 'client_portal_login_url') {
       const { cleanPortalLoginUrl } = require('../utils/portal-login-url.util');
       saved = cleanPortalLoginUrl(value);

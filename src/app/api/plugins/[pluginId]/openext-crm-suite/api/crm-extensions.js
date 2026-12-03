@@ -38,6 +38,8 @@ const ALL_CORE_MODULES = [
   'projects',
   'tasks',
   'time-logs',
+  // CRM 3.82.0: work shifts (Project Delivery). Hidden wherever Time Logs are hidden (see withLinkedModules).
+  'shifts',
   'tickets',
   // CRM 3.69.0: lead / client activities (calls, meetings, follow-ups, reminders). Not a sidebar page; hiding it
   // removes the Activities tab, the Leads Activity view, the reminders and refuses activity writes (409).
@@ -73,7 +75,7 @@ const HIDEABLE_SETTINGS_TABS = [
  * CRM 3.72.0: core tabs / sections of a record page an extension may hide (manifest `hiddenRecordTabs`,
  * "<record>.<part>"). Only the page part goes; its data and APIs are unchanged.
  */
-const HIDEABLE_RECORD_TABS = ['client.addresses', 'client.documents', 'lead.documents'];
+const HIDEABLE_RECORD_TABS = ['client.addresses', 'client.documents', 'lead.documents', 'contact.links'];
 
 /** Lucide icon names the Extensions card grid knows how to render. */
 const ALLOWED_ICONS = [
@@ -196,7 +198,7 @@ const CRM_EXTENSIONS = [
     /** When true the tenant's built-in Default Pipeline is adopted as this pipeline. */
     adoptDefaultPipeline: true,
     /** Core sidebar modules hidden while this extension is active. */
-    hiddenModules: ['projects', 'tasks', 'time-logs'],
+    hiddenModules: ['projects', 'tasks', 'time-logs', 'shifts'],
     /** Document conversions available from a won opportunity. */
     conversions: { salesOrder: true, invoice: false },
     highlights: [
@@ -266,9 +268,21 @@ function isValidExtensionId(id) {
   );
 }
 
+/**
+ * CRM 3.82.0: modules that only make sense next to another one. An extension that hides Time Logs (written before
+ * Shifts existed, e.g. crm-travel) hides Shifts too, without changing its manifest.
+ */
+const LINKED_MODULES = Object.freeze({ shifts: 'time-logs' });
+
+function withLinkedModules(hiddenModules) {
+  const hidden = new Set((Array.isArray(hiddenModules) ? hiddenModules : []).map(String));
+  for (const [moduleId, parent] of Object.entries(LINKED_MODULES)) if (hidden.has(parent)) hidden.add(moduleId);
+  return [...hidden];
+}
+
 /** Core modules visible for an extension (everything except its hidden list). */
 function visibleModulesFor(def) {
-  const hidden = new Set(def?.hiddenModules || []);
+  const hidden = new Set(withLinkedModules(def?.hiddenModules));
   return ALL_CORE_MODULES.filter((id) => !hidden.has(id));
 }
 
@@ -381,6 +395,7 @@ function forViewer(payload, { isClient = false } = {}) {
 module.exports = {
   DEFAULT_EXTENSION_ID,
   ALL_CORE_MODULES,
+  withLinkedModules,
   HIDEABLE_MODULES,
   HIDEABLE_SETTINGS_TABS,
   HIDEABLE_RECORD_TABS,

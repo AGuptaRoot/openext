@@ -415,7 +415,7 @@ async function getProjectsReport(req, query = {}) {
       logFilter = { ...logFilter, createdBy: userId };
     }
 
-    const logs = await TimeLog.find(logFilter).select('taskId hours billableAmount createdBy').lean();
+    const logs = await TimeLog.find(require('./time-log.service').countedTime(logFilter)).select('taskId hours billableAmount createdBy').lean();
     for (const log of logs) {
       const pid = taskToProject[String(log.taskId)];
       if (!pid) continue;
@@ -813,7 +813,7 @@ async function getTimeReport(req, query = {}) {
     logFilter = { ...logFilter, createdBy: userId };
   }
 
-  const logs = await TimeLog.find(logFilter)
+  const logs = await TimeLog.find(require('./time-log.service').countedTime(logFilter))
     .select('taskId hours billableAmount isBillable createdBy workDate')
     .lean();
 

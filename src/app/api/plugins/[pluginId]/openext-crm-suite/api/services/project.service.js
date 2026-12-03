@@ -273,7 +273,7 @@ async function loadProjectProgressStats(req, projectIds) {
   if (TimeLog && typeof TimeLog.aggregate === 'function') {
     lookups.push(
       TimeLog.aggregate([
-        { $match: { tenantId, isDeleted: false, projectId: { $in: ids } } },
+        { $match: require('./time-log.service').countedTime({ tenantId, isDeleted: false, projectId: { $in: ids } }) },
         {
           $group: {
             _id: '$projectId',
@@ -609,6 +609,13 @@ async function create(req, input) {
     throw appError('Live URL is required when project status is Live', 400);
   }
 
+  // CRM 3.81.0: start not in the past, due date not in the past and not before the start (workspace day).
+  {
+    const ProjectRules = require('./project-rules.service');
+    const rules = await ProjectRules.loadRules(req);
+    if (rules.dates) ProjectRules.assertProjectDates({ input, existing: null, timeZone: rules.timeZone });
+  }
+
   const project = await Project.create({
     tenantId,
     clientId: String(input.clientId),
@@ -766,6 +773,26 @@ async function update(req, id, input) {
   const effectiveDeadline = updates.deadline !== undefined ? updates.deadline : existing.deadline;
   if (effectiveStartDate && effectiveDeadline && new Date(effectiveDeadline) < new Date(effectiveStartDate)) {
     throw appError('Deadline cannot be before start date');
+  }
+
+  // CRM 3.81.0: a changed due date is not in the past, and moved project dates may not leave open tasks outside.
+  {
+    const ProjectRules = require('./project-rules.service');
+    const rules = await ProjectRules.loadRules(req);
+    if (rules.dates) {
+      const dates = ProjectRules.assertProjectDates({
+        input: { startDate: input.startDate, deadline: input.deadline },
+        existing,
+        timeZone: rules.timeZone
+      });
+      if (dates.startChanged || dates.endChanged) {
+        await ProjectRules.assertOpenTasksFitProject(req, id, {
+          ...dates,
+          oldStartKey: ProjectRules.dayKey(existing.startDate, rules.timeZone),
+          oldEndKey: ProjectRules.dayKey(existing.deadline, rules.timeZone)
+        }, rules.timeZone);
+      }
+    }
   }
 
   const nextStatus = updates.status !== undefined ? updates.status : existing.status;
@@ -1063,6 +1090,10 @@ async function listMembers(req, projectId) {
     req,
     rows.map((row) => row.userId)
   );
+  // CRM 3.82.0: each member's ONE shift (Shifts page → role default → old project shift), shown read only.
+  const effectiveShifts = await require('./shift.service')
+    .resolveForUsers(req, rows.map((row) => row.userId))
+    .catch(() => new Map());
 
   return rows.map((row) => {
     const username = nameMap[row.userId] || row.userId;
@@ -1074,6 +1105,7 @@ async function listMembers(req, projectId) {
       shiftStart: String(row.shiftStart || ''),
       shiftHours: Number(row.shiftHours || 0),
       shiftDays: Array.isArray(row.shiftDays) && row.shiftDays.length ? row.shiftDays.map(Number) : [1, 2, 3, 4, 5, 6],
+      effectiveShift: effectiveShifts.get(String(row.userId)) || null,
       username,
       designation,
       tenantRole,
@@ -1098,9 +1130,9 @@ async function addMember(req, projectId, memberInput) {
   const hourlyRate = (Number.isFinite(parsedRate) && parsedRate >= 0) ? Math.round(parsedRate * 100) / 100 : 0;
 
   if (!memberId) throw appError('userId is required');
-  // CRM 3.63.0: the optional shift, already checked by the route's validation (checked again here).
-  const shift = isObject ? require('./shift-alerts.service').parseShift(memberInput) : { value: null };
-  if (shift.error) throw appError(shift.error);
+  // CRM 3.82.0: shifts are set on the Shifts page (one shift per person). Per-project shift fields sent here are
+  // ignored; the old per-project shifts stay only as a read-only fallback.
+  const shift = { value: null };
 
   const row = await ProjectMember.findOneAndUpdate(
     { tenantId: resolveTenantId(req), projectId: String(projectId), userId: memberId },
@@ -1153,10 +1185,7 @@ async function updateMember(req, projectId, memberUserId, input = {}) {
   if (input.role !== undefined) {
     updates.role = String(input.role || 'member').trim();
   }
-  // CRM 3.63.0: shift (start time + hours + days).
-  const shift = require('./shift-alerts.service').parseShift(input || {});
-  if (shift.error) throw appError(shift.error);
-  if (shift.value) Object.assign(updates, shift.value);
+  // CRM 3.82.0: shift fields are ignored here (Shifts page); old per-project shifts are a read-only fallback.
 
   const row = await ProjectMember.findOneAndUpdate(
     { tenantId: resolveTenantId(req), projectId: String(projectId), userId: memberId, isDeleted: false },
@@ -1293,7 +1322,7 @@ async function getOverview(req, projectId) {
   const recentDaysHoursMap = {};
 
   if (TimeLog) {
-    const logs = await TimeLog.find({ tenantId, projectId: String(projectId), isDeleted: false }).sort({ workDate: 1 }).lean();
+    const logs = await TimeLog.find(require('./time-log.service').countedTime({ tenantId, projectId: String(projectId), isDeleted: false })).sort({ workDate: 1 }).lean();
     for (const log of logs) {
       const hrs = Number(log.hours || 0);
       totalHours += hrs;

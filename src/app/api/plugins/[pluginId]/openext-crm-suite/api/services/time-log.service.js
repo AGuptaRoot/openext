@@ -18,6 +18,14 @@ const {
   isEmployeeScoped
 } = require('../utils/project-access.util');
 const { isAdmin } = require('../utils/sales-access.util');
+
+// CRM 3.76.0: overtime counts in totals only after a manager approves it. Regular logs are unchanged.
+const OVERTIME_LOCKED_MESSAGE = 'Overtime time is reviewed by your manager and cannot be changed or deleted.';
+const OVERTIME_REVIEW_MESSAGE = 'Overtime is approved or rejected from the overtime review (Tasks page), not here.';
+const COUNTED_TIME = Object.freeze({ $or: [{ sessionType: { $ne: 'overtime' } }, { approvalStatus: 'Approved' }] });
+function countedTime(filter) {
+  return { $and: [filter, COUNTED_TIME] };
+}
 const { applyListView } = require('../utils/list-view.util');
 
 /**
@@ -28,7 +36,7 @@ const { applyListView } = require('../utils/list-view.util');
 const TIME_LOG_LIST_FIELDS = [
   '_id', 'taskId', 'projectId', 'clientId', 'workDate', 'date', 'hours', 'description', 'note', 'title',
   'isBillable', 'billable', 'hourlyRate', 'billableAmount', 'checkInTime', 'checkOutTime', 'checkInAt', 'checkOutAt',
-  'status', 'entryType', 'approvalStatus', 'approvedBy', 'approvedAt', 'rejectionReason', 'isLocked', 'isProjectDropped',
+  'status', 'entryType', 'sessionType', 'overtimeSessionId', 'uncountedReason', 'approvalStatus', 'approvedBy', 'approvedAt', 'rejectionReason', 'isLocked', 'isProjectDropped',
   'invoiceId', 'createdBy', 'updatedBy', 'userId', 'userName', 'username', 'memberUsername', 'createdAt', 'updatedAt'
 ];
 
@@ -235,19 +243,41 @@ async function assertTimeLogWriteAccess(req, log) {
   if (!isEmployeeScoped(req)) return;
   if (userOwnsTimeLog(req, log)) return;
 
-  // Project manager can modify / approve time logs on projects they manage
-  if (log.projectId) {
-    const Project = req.cms?.models.get('Project');
-    if (Project) {
-      const project = await Project.findOne({ tenantId: resolveTenantId(req), _id: log.projectId, isDeleted: false }).lean();
-      if (project) {
-        const memberUserIds = await getMemberUserIds(req, project._id);
-        if (userOwnsProject(req, project, memberUserIds)) return;
-      }
-    }
-  }
+  // CRM 3.85.0: another person's time log (edit, delete, submit, stop the timer) — only a Project Manager on a
+  // project they manage, or the project's lead. Before, ANY member of the project passed this check, so one
+  // employee could stop or change a team mate's timer.
+  if (await canManageOthersTimeLog(req, log)) return;
 
-  throw appError('You can only modify your own time logs or time logs on projects you manage', 403);
+  const error = appError("You can only change your own time logs. A project lead or Project Manager can change a team member's time log.", 403);
+  error.code = 'TIME_LOG_NOT_YOURS';
+  throw error;
+}
+
+/** Project Manager (CRM role) on a project they manage / belong to, or a ProjectMember with role 'lead' on it. */
+async function canManageOthersTimeLog(req, log) {
+  if (!log || !log.projectId) return false;
+  const tenantId = resolveTenantId(req);
+  const userId = resolveUserId(req);
+  if (!userId) return false;
+  const Project = req.cms?.models.get('Project');
+  const project = Project
+    ? await Project.findOne({ tenantId, _id: log.projectId, isDeleted: false }).lean()
+    : null;
+  if (!project) return false;
+  if (require('../utils/ticket-access.util').isProjectManager(req)) {
+    const memberUserIds = await getMemberUserIds(req, project._id);
+    if (userOwnsProject(req, project, memberUserIds)) return true;
+  }
+  const ProjectMember = req.cms?.models.get('ProjectMember');
+  if (!ProjectMember) return false;
+  const lead = await ProjectMember.findOne({
+    tenantId,
+    projectId: String(project._id),
+    userId: String(userId),
+    role: 'lead',
+    isDeleted: { $ne: true }
+  }).lean();
+  return Boolean(lead);
 }
 
 async function buildEmployeeTimeLogScope(req) {
@@ -401,7 +431,54 @@ async function applyEmployeeTimeLogListScope(req, filter) {
   return { ...filter, ...scope };
 }
 
+/**
+ * CRM 3.86.0: every time log sent to a screen says whether the viewer may change it (`canManage`): stop the timer,
+ * submit, delete. Same rule as assertTimeLogWriteAccess: the owner, admins / CRM Managers, a Project Manager on that
+ * project, or the project's lead. Screens show the buttons from this flag; the server still checks every action.
+ */
 async function enrichLogs(req, items) {
+  const enriched = await enrichLogsBase(req, items);
+  if (!Array.isArray(enriched) || !enriched.length) return enriched;
+  return addManageFlags(req, enriched);
+}
+
+async function addManageFlags(req, items) {
+  const me = String(resolveUserId(req) || '');
+  if (isAdmin(req)) return items.map((item) => ({ ...item, canManage: true }));
+  if (isClientUser(req) || !me) return items.map((item) => ({ ...item, canManage: false }));
+  const tenantId = resolveTenantId(req);
+  const otherProjects = [
+    ...new Set(items.filter((i) => String(i.createdBy || '') !== me).map((i) => String(i.projectId || '')).filter(Boolean))
+  ];
+  const allowed = new Set();
+  const ProjectMember = req.cms?.models.get('ProjectMember');
+  if (otherProjects.length && ProjectMember) {
+    const myRows = await ProjectMember.find({
+      tenantId,
+      userId: me,
+      projectId: { $in: otherProjects },
+      isDeleted: { $ne: true }
+    }).lean();
+    for (const row of myRows || []) if (String(row.role || '') === 'lead') allowed.add(String(row.projectId));
+    if (require('../utils/ticket-access.util').isProjectManager(req)) {
+      const memberOf = new Set((myRows || []).map((r) => String(r.projectId)));
+      const Project = req.cms?.models.get('Project');
+      const projects = Project
+        ? await Project.find({ tenantId, _id: { $in: otherProjects }, isDeleted: false }).lean()
+        : [];
+      for (const project of projects || []) {
+        const pid = String(project._id);
+        if (memberOf.has(pid) || userOwnsProject(req, project, [])) allowed.add(pid);
+      }
+    }
+  }
+  return items.map((item) => ({
+    ...item,
+    canManage: String(item.createdBy || '') === me || allowed.has(String(item.projectId || ''))
+  }));
+}
+
+async function enrichLogsBase(req, items) {
   if (!Array.isArray(items) || !items.length) return items || [];
 
   const Task = req.cms?.models.get('Task');
@@ -846,8 +923,22 @@ async function update(req, id, input) {
   if (existing.isLocked || existing.invoiceId) {
     throw appError('Time log is locked after billing/invoicing and cannot be modified', 403);
   }
+  // 3.76.0: overtime is reviewed by a manager; only an admin may correct it, and never its approval here.
+  if (existing.sessionType === 'overtime') {
+    if (!isAdmin(req)) throw appError(OVERTIME_LOCKED_MESSAGE, 403, 'OVERTIME_LOG_LOCKED');
+    input = { ...input };
+    delete input.approvalStatus;
+    delete input.rejectionReason;
+  }
 
   const updates = { updatedBy: userId };
+  // 3.78.0: a timer started after the shift ended counts 0 hours; only an admin can change that.
+  if (existing.uncountedReason && input.hours !== undefined) {
+    if (!isAdmin(req)) {
+      throw appError(`This entry counts 0 hours (${String(existing.uncountedReason).toLowerCase()}). Ask an admin to change it.`, 403, 'TIME_LOG_UNCOUNTED');
+    }
+    updates.uncountedReason = '';
+  }
   let hours = existing.hours;
   let hourlyRate = existing.hourlyRate;
   let isBillable = existing.isBillable;
@@ -901,6 +992,9 @@ async function remove(req, id) {
   if (existing.isLocked || existing.invoiceId) {
     throw appError('Time log is locked after billing/invoicing and cannot be deleted', 403);
   }
+  if (existing.sessionType === 'overtime' && !isAdmin(req)) {
+    throw appError(OVERTIME_LOCKED_MESSAGE, 403, 'OVERTIME_LOG_LOCKED');
+  }
 
   const log = await TimeLog.findOneAndUpdate(
     { ...baseFilter(req), _id: id },
@@ -939,6 +1033,9 @@ async function submitForApproval(req, id) {
   if (existing.isLocked || existing.invoiceId) {
     throw appError('Time log is locked and cannot change approval status', 403);
   }
+  if (existing.sessionType === 'overtime') {
+    throw appError('Overtime is sent for approval automatically when its timer stops.', 409, 'OVERTIME_REVIEW_ONLY');
+  }
 
   const updated = await TimeLog.findOneAndUpdate(
     { ...baseFilter(req), _id: id },
@@ -975,6 +1072,9 @@ async function approve(req, id) {
   const TimeLog = getTimeLogModel(req);
   const userId = resolveUserId(req);
   const { log: existing } = await findTimeLogOrThrow(req, id);
+  if (existing.sessionType === 'overtime') {
+    throw appError(OVERTIME_REVIEW_MESSAGE, 409, 'OVERTIME_REVIEW_ONLY');
+  }
 
   const updated = await TimeLog.findOneAndUpdate(
     { ...baseFilter(req), _id: id },
@@ -1016,7 +1116,10 @@ async function reject(req, id, reason) {
 
   const TimeLog = getTimeLogModel(req);
   const userId = resolveUserId(req);
-  await findTimeLogOrThrow(req, id);
+  const { log: existingLog } = await findTimeLogOrThrow(req, id);
+  if (existingLog.sessionType === 'overtime') {
+    throw appError(OVERTIME_REVIEW_MESSAGE, 409, 'OVERTIME_REVIEW_ONLY');
+  }
 
   const updated = await TimeLog.findOneAndUpdate(
     { ...baseFilter(req), _id: id },
@@ -1060,7 +1163,7 @@ async function bulkApprove(req, ids) {
   const now = new Date();
 
   const res = await TimeLog.updateMany(
-    { ...baseFilter(req), _id: { $in: ids }, isLocked: false },
+    { ...baseFilter(req), _id: { $in: ids }, isLocked: false, sessionType: { $ne: 'overtime' } },
     {
       $set: {
         approvalStatus: 'Approved',
@@ -1121,8 +1224,8 @@ async function checkIn(req, input) {
   }
 
   const checkInTime = new Date();
-  const workDate = new Date(checkInTime);
-  workDate.setHours(0, 0, 0, 0);
+  // 3.80.0: the day in the workspace time zone (not the server clock).
+  const workDate = await require('../utils/work-date.util').tenantWorkDate(req, checkInTime);
 
   const isBillable = input.isBillable !== false && input.isBillable !== 'false';
   
@@ -1220,11 +1323,23 @@ async function checkOut(req, input = {}) {
     updates.description = String(input.description).trim();
   }
 
+  // 3.79.0: only a still-running timer is closed here (the overtime job may have stopped it a moment ago).
   const updatedLog = await TimeLog.findOneAndUpdate(
-    { ...baseFilter(req), _id: existingLog._id },
+    { ...baseFilter(req), _id: existingLog._id, status: 'Running' },
     { $set: updates },
     { new: true }
   ).lean();
+  if (!updatedLog) {
+    throw appError('This timer was already stopped (an overtime timer stops automatically after its time limit).', 409, 'TIMER_ALREADY_STOPPED');
+  }
+
+  if (updatedLog && updatedLog.sessionType === 'overtime' && updatedLog.overtimeSessionId) {
+    try {
+      await require('./overtime.service').finalizeOvertimeOnCheckOut(req, updatedLog, checkOutTime);
+    } catch {
+      /* overtime session sync never blocks check-out */
+    }
+  }
 
   const { task } = await findTaskContext(req, updatedLog.taskId);
 
@@ -1488,7 +1603,7 @@ async function sumHoursThisMonth(req, { billableOnly = false, startDate = null, 
   if (billableOnly) filter.isBillable = true;
 
   const scopedFilter = await applyEmployeeTimeLogListScope(req, filter);
-  const rows = await TimeLog.find(scopedFilter).select('hours billableAmount').lean();
+  const rows = await TimeLog.find(countedTime(scopedFilter)).select('hours billableAmount').lean();
 
   const totalHours = rows.reduce((sum, row) => sum + (Number(row.hours) || 0), 0);
   const billableAmount = rows.reduce((sum, row) => sum + (Number(row.billableAmount) || 0), 0);
@@ -1503,7 +1618,7 @@ async function sumHoursForTask(req, taskId) {
   const TimeLog = getTimeLogModel(req);
   const filter = { ...baseFilter(req), taskId: String(taskId) };
   const scopedFilter = await applyEmployeeTimeLogListScope(req, filter);
-  const rows = await TimeLog.find(scopedFilter).select('hours billableAmount isBillable').lean();
+  const rows = await TimeLog.find(countedTime(scopedFilter)).select('hours billableAmount isBillable').lean();
 
   const totalHours = rows.reduce((sum, row) => sum + (Number(row.hours) || 0), 0);
   const billableHours = rows
@@ -1664,6 +1779,7 @@ async function exportTimeLogs(req, query = {}) {
 }
 
 module.exports = {
+  countedTime,
   TIME_LOG_LIST_FIELDS,
   list,
   listByTask,

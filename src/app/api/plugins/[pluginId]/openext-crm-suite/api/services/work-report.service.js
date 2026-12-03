@@ -133,7 +133,7 @@ async function findLogs(req, { projectIds, from, to, userId = '' }) {
   };
   if (userId) filter.createdBy = userId;
   return TimeLog.find(filter)
-    .select('taskId projectId workDate hours description isBillable hourlyRate billableAmount checkInTime checkOutTime status entryType approvalStatus createdBy createdAt')
+    .select('taskId projectId workDate hours description isBillable hourlyRate billableAmount checkInTime checkOutTime status entryType sessionType uncountedReason approvalStatus createdBy createdAt')
     .sort({ workDate: 1, checkInTime: 1, createdAt: 1 })
     .limit(MAX_LOGS)
     .lean();
@@ -175,6 +175,8 @@ const emptyTotals = () => ({
 });
 
 function addLog(totals, log, dayKey) {
+  // 3.78.0: an entry that counts 0 hours (started after the shift ended) is not a worked entry or day.
+  if (log.uncountedReason) return;
   // A running timer holds a placeholder; its hours count once it is checked out.
   const hours = log.status === 'Running' ? 0 : Number(log.hours) || 0;
   totals.hours += hours;
@@ -300,12 +302,16 @@ function latest(a, b) {
  * @param {object} query  { period: 'day'|'month', date, month, tz }
  */
 async function getEmployeeReport(req, userId, query = {}) {
-  assertCanViewReports(req);
   const employeeId = str(userId);
+  // CRM 3.82.0: every staff member may open their OWN report (only their own entries); anyone else's report
+  // needs a CRM manager or project manager, as before.
+  const ownReport =
+    Boolean(req && req.user) && !isClientUser(req) && employeeId === str(resolveUserId(req)) && !canViewReports(req);
+  if (!ownReport) assertCanViewReports(req);
   if (!USER_ID_RE.test(employeeId) || employeeId === 'system') throw appError('Employee not found', 404, 'NOT_FOUND');
   const timeZone = resolveTimeZone(query.tz);
   const range = resolvePeriod(query, timeZone);
-  const projectIds = await scopedProjectIds(req);
+  const projectIds = ownReport ? null : await scopedProjectIds(req);
   const tenantId = resolveTenantId(req);
 
   const logs = (await findLogs(req, { projectIds, from: range.from, to: range.to, userId: employeeId }))
@@ -421,8 +427,11 @@ async function getEmployeeReport(req, userId, query = {}) {
     ? String((await require('./setting.service').getAll(req).catch(() => ({}))).default_currency || 'INR').toUpperCase().slice(0, 3)
     : '';
   if (!showAmounts) delete summary.billableAmount;
+  const shift = await buildShiftSection(req, employeeId, range, projectIds).catch(() => null);
   return {
     employee: { userId: employeeId, name: names[employeeId] || employeeId },
+    ownReport,
+    shift,
     period: range.period,
     key: range.key,
     from: range.from,
@@ -473,6 +482,88 @@ async function getEmployeeReport(req, userId, query = {}) {
     })),
     truncated: logs.length >= MAX_LOGS
   };
+}
+
+// ------------------------------------------------------------------------------------------ shifts
+
+/** Workspace time zone + the late / early allowance (Settings → shift_late_grace_minutes, 0–120, default 10). */
+async function shiftSettings(req) {
+  const settings = await require('./setting.service').getAll(req).catch(() => ({}));
+  const zone = resolveTimeZone(str(settings && (settings.timezone || settings.time_zone)) || 'Asia/Kolkata');
+  const grace = Math.round(Number(settings && settings.shift_late_grace_minutes));
+  return {
+    timeZone: zone === 'UTC' && !str(settings && (settings.timezone || settings.time_zone)) ? 'Asia/Kolkata' : zone,
+    graceMinutes: Number.isFinite(grace) && grace >= 0 && grace <= 120 ? grace : 10
+  };
+}
+
+const addDays = (dateKey, n) => new Date(new Date(`${dateKey}T00:00:00Z`).getTime() + n * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * CRM 3.82.0: the shift comparison of one employee for the report's days, in the WORKSPACE time zone, from timer
+ * entries only (no attendance system).
+ */
+async function buildShiftSection(req, employeeId, range, projectIds) {
+  const { timeZone, graceMinutes } = await shiftSettings(req);
+  const schedule = await require('./shift.service').effectiveShift(req, employeeId).catch(() => null);
+  const logs = await findLogs(req, { projectIds, from: addDays(range.from, -1), to: addDays(range.to, 1), userId: employeeId });
+  const result = require('../utils/shift-report.util').computeShiftDays({
+    shift: schedule,
+    logs,
+    days: range.days,
+    timeZone,
+    graceMinutes
+  });
+  return { schedule, timeZone, graceMinutes, ...result };
+}
+
+/**
+ * CRM 3.82.0: the team right now (managers only): each person's shift, whether a timer runs, and today's shift
+ * numbers so far.
+ */
+async function teamToday(req) {
+  assertCanViewReports(req);
+  const projectIds = await scopedProjectIds(req);
+  const people = [...(await staffInScope(req, projectIds))].filter((id) => USER_ID_RE.test(id) && id !== 'system');
+  const { timeZone, graceMinutes } = await shiftSettings(req);
+  const now = new Date();
+  const today = dateIn(now, timeZone);
+  const ShiftReport = require('../utils/shift-report.util');
+  const shifts = await require('./shift.service').resolveForUsers(req, people);
+  const logs = people.length ? await findLogs(req, { projectIds, from: addDays(today, -1), to: addDays(today, 1) }) : [];
+  const logsBy = new Map();
+  for (const log of logs) {
+    const id = employeeOf(log);
+    if (!logsBy.has(id)) logsBy.set(id, []);
+    logsBy.get(id).push(log);
+  }
+  const names = await resolveUsernames(req, people);
+  const items = people.map((userId) => {
+    const shift = shifts.get(userId) || null;
+    const own = logsBy.get(userId) || [];
+    const running = own.some((l) => l.status === 'Running');
+    const day = shift ? ShiftReport.shiftDayOf(shift, timeZone, now) : today;
+    const row = ShiftReport.computeShiftDays({ shift, logs: own, days: [day], timeZone, graceMinutes, now }).days[0];
+    return {
+      userId,
+      name: names[userId] || userId,
+      status: ShiftReport.statusNow({ shift, running, timeZone, now }),
+      shift: shift ? { label: shift.label, source: shift.source, breakStart: shift.breakStart, breakEnd: shift.breakEnd } : null,
+      day: {
+        date: row.date,
+        status: row.status,
+        firstStart: row.firstStart,
+        insideMinutes: row.insideMinutes,
+        gapMinutes: row.gapMinutes,
+        lateMinutes: row.lateMinutes,
+        plannedMinutes: row.plannedMinutes
+      }
+    };
+  });
+  const ORDER = ['Working', 'On shift, no timer', 'On break', 'Off shift', 'No shift'];
+  items.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.name.localeCompare(b.name));
+  const counts = Object.fromEntries(ORDER.map((s) => [s, items.filter((i) => i.status === s).length]));
+  return { date: today, timeZone, graceMinutes, generatedAt: now.toISOString(), counts, items };
 }
 
 // ------------------------------------------------------------------------------------------ export
@@ -637,6 +728,8 @@ async function exportEmployeeReport(req, userId, query = {}) {
 
 module.exports = {
   canViewReports,
+  teamToday,
+  buildShiftSection,
   listEmployees,
   getEmployeeReport,
   exportEmployeeReport,

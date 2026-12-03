@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 const COLLECTION = 'plugin_openext_crm_suite_expenses';
 
 async function ensureCollection(db, name) {
@@ -17,15 +19,15 @@ module.exports = {
     const db = connection.db;
 
     const expenses = await ensureCollection(db, COLLECTION);
-    await expenses.createIndex(
+    await ensureIndex(expenses, 
       { tenantId: 1, expenseNo: 1 },
       { unique: true, name: 'expenses_tenant_expense_no' }
     );
-    await expenses.createIndex({ tenantId: 1, status: 1 }, { name: 'expenses_tenant_status' });
-    await expenses.createIndex({ tenantId: 1, expenseDate: -1 }, { name: 'expenses_tenant_date' });
-    await expenses.createIndex({ tenantId: 1, projectId: 1 }, { name: 'expenses_tenant_project' });
-    await expenses.createIndex({ tenantId: 1, clientId: 1 }, { name: 'expenses_tenant_client' });
-    await expenses.createIndex({ tenantId: 1, createdBy: 1 }, { name: 'expenses_tenant_created_by' });
+    await ensureIndex(expenses, { tenantId: 1, status: 1 }, { name: 'expenses_tenant_status' });
+    await ensureIndex(expenses, { tenantId: 1, expenseDate: -1 }, { name: 'expenses_tenant_date' });
+    await ensureIndex(expenses, { tenantId: 1, projectId: 1 }, { name: 'expenses_tenant_project' });
+    await ensureIndex(expenses, { tenantId: 1, clientId: 1 }, { name: 'expenses_tenant_client' });
+    await ensureIndex(expenses, { tenantId: 1, createdBy: 1 }, { name: 'expenses_tenant_created_by' });
 
     cms.logger.info('Migration 005: expenses collection and indexes ready');
   },

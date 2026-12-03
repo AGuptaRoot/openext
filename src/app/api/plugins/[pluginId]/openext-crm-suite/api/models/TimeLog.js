@@ -8,7 +8,8 @@ const TimeLogSchema = new Schema(
     taskId: { type: String, required: true, trim: true, index: true },
     projectId: { type: String, required: true, trim: true, index: true },
     workDate: { type: Date, required: true },
-    hours: { type: Number, required: true, min: 0.01, max: 24 },
+    // 3.78.0: min 0 only for a timer started after the shift ended (uncountedReason). Users still enter > 0.
+    hours: { type: Number, required: true, min: 0, max: 24 },
     description: { type: String, trim: true, maxlength: 2000, default: '' },
     isBillable: { type: Boolean, default: true },
     hourlyRate: { type: Number, default: 0, min: 0 },
@@ -17,6 +18,10 @@ const TimeLogSchema = new Schema(
     checkOutTime: { type: Date, default: null },
     status: { type: String, enum: ['Running', 'Completed'], default: 'Completed', index: true },
     entryType: { type: String, enum: ['manual', 'timer'], default: 'manual' },
+    sessionType: { type: String, enum: ['regular', 'overtime'], default: 'regular', index: true },
+    overtimeSessionId: { type: String, default: null, index: true },
+    // 3.78.0: why this entry counts 0 hours (e.g. 'Started after the shift ended'). Empty = counted normally.
+    uncountedReason: { type: String, trim: true, maxlength: 200, default: '' },
     approvalStatus: { type: String, enum: ['Draft', 'Pending', 'Approved', 'Rejected'], default: 'Approved', index: true },
     approvedBy: { type: String, default: null },
     approvedAt: { type: Date, default: null },

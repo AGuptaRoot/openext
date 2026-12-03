@@ -1,0 +1,1 @@
+const a=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];function u(o){const t=Math.max(0,Math.round(Number(o)||0)),n=Math.floor(t/60),r=t%60;return n?`${n}h ${String(r).padStart(2,"0")}m`:`${r}m`}export{a as S,u as f};

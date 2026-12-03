@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 const COLLECTION = 'plugin_openext_crm_suite_invoices';
 
 module.exports = {
@@ -22,7 +24,7 @@ module.exports = {
       /* index may not exist yet */
     }
 
-    await invoices.createIndex(
+    await ensureIndex(invoices, 
       { payToken: 1 },
       {
         unique: true,
@@ -45,7 +47,7 @@ module.exports = {
     } catch {
       /* ignore if missing */
     }
-    await invoices.createIndex(
+    await ensureIndex(invoices, 
       { payToken: 1 },
       {
         unique: true,

@@ -21,6 +21,18 @@ async function ensureCollection(db, name) {
   return db.collection(name);
 }
 
+async function ensureIndex(collection, keys, options) {
+  try {
+    await collection.createIndex(keys, options);
+  } catch (err) {
+    // Ignore IndexOptionsConflict (85) / IndexKeySpecsConflict (86) when an index on the same keys already exists under a different name
+    if (err && (err.code === 85 || err.code === 86 || /already exists/i.test(String(err.message)))) {
+      return;
+    }
+    throw err;
+  }
+}
+
 module.exports = {
   name: '001_crm_sales_core',
 
@@ -38,33 +50,36 @@ module.exports = {
 
     // --- Leads ---
     const leads = await ensureCollection(db, COLLECTIONS.leads);
-    await leads.createIndex({ tenantId: 1, stage: 1 }, { name: 'leads_tenant_stage' });
-    await leads.createIndex({ tenantId: 1, assignedTo: 1 }, { name: 'leads_tenant_assigned' });
-    await leads.createIndex({ tenantId: 1, createdAt: -1 }, { name: 'leads_tenant_created' });
+    await ensureIndex(leads, { tenantId: 1, stage: 1 }, { name: 'leads_tenant_stage' });
+    await ensureIndex(leads, { tenantId: 1, assignedTo: 1 }, { name: 'leads_tenant_assigned' });
+    await ensureIndex(leads, { tenantId: 1, createdAt: -1 }, { name: 'leads_tenant_created' });
 
     // --- Companies (clients) ---
     const companies = await ensureCollection(db, COLLECTIONS.companies);
-    await companies.createIndex({ tenantId: 1, name: 1 }, { name: 'companies_tenant_name' });
-    await companies.createIndex({ tenantId: 1, email: 1 }, { name: 'companies_tenant_email' });
+    await ensureIndex(companies, { tenantId: 1, name: 1 }, { name: 'companies_tenant_name' });
+    await ensureIndex(companies, { tenantId: 1, email: 1 }, { name: 'companies_tenant_email' });
 
     // --- Contacts ---
     const contacts = await ensureCollection(db, COLLECTIONS.contacts);
-    await contacts.createIndex({ tenantId: 1, companyId: 1 }, { name: 'contacts_tenant_company' });
+    await ensureIndex(contacts, { tenantId: 1, companyId: 1 }, { name: 'contacts_tenant_company' });
 
     // --- Settings ---
     const settings = await ensureCollection(db, COLLECTIONS.settings);
-    await settings.createIndex(
+    await ensureIndex(
+      settings,
       { tenantId: 1, key: 1 },
       { unique: true, name: 'settings_tenant_key_unique' }
     );
 
     // --- Audit logs ---
     const auditLogs = await ensureCollection(db, COLLECTIONS.auditLogs);
-    await auditLogs.createIndex(
+    await ensureIndex(
+      auditLogs,
       { tenantId: 1, module: 1, createdAt: -1 },
       { name: 'audit_tenant_module_created' }
     );
-    await auditLogs.createIndex(
+    await ensureIndex(
+      auditLogs,
       { tenantId: 1, recordId: 1 },
       { name: 'audit_tenant_record' }
     );

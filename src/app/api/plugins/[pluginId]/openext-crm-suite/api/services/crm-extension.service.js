@@ -72,7 +72,8 @@ function fromUploadRow(row) {
     version: row.version || def.version || '1.0.0',
     isInternal: false,
     isDefault: false,
-    hiddenModules: Array.isArray(def.hiddenModules) ? def.hiddenModules : [],
+    // CRM 3.82.0: hiding Time Logs hides Shifts too.
+    hiddenModules: require('../crm-extensions').withLinkedModules(Array.isArray(def.hiddenModules) ? def.hiddenModules : []),
     hiddenSettingsTabs: Array.isArray(def.hiddenSettingsTabs) ? def.hiddenSettingsTabs : [],
     hiddenRecordTabs: Array.isArray(def.hiddenRecordTabs) ? def.hiddenRecordTabs : [],
     conversions: def.conversions && typeof def.conversions === 'object' ? def.conversions : {},

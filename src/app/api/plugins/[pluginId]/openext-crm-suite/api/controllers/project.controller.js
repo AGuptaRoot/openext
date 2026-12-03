@@ -12,7 +12,9 @@ function sendError(res, error) {
   res.status(status).json({
     success: false,
     error: error.message || 'Project operation failed',
-    details: error.details || []
+    details: error.details || [],
+    ...(error.code && typeof error.code === 'string' ? { code: error.code } : {}),
+    ...(error.data !== undefined ? { data: error.data } : {})
   });
 }
 

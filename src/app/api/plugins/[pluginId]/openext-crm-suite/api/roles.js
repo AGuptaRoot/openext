@@ -15,6 +15,8 @@ module.exports = {
     { id: 'projects', label: 'Projects', features: ['list', 'create', 'edit', 'delete', 'members'] },
     { id: 'tasks', label: 'Tasks', features: ['list', 'create', 'edit', 'delete', 'comments', 'status'] },
     { id: 'time-logs', label: 'Time Logs', features: ['list', 'create', 'delete'] },
+    // CRM 3.82.0: work shifts (role defaults + employee shifts). Editing: admins / CRM Managers (checked in the service).
+    { id: 'shifts', label: 'Shifts', features: ['view', 'manage'] },
     { id: 'expenses', label: 'Expenses', features: ['list', 'create', 'submit', 'approve', 'reject'] },
     { id: 'quotations', label: 'Quotations', features: ['list', 'create', 'edit', 'delete', 'send', 'accept', 'reject', 'convert', 'approve-discount'] },
     { id: 'sales-orders', label: 'Sales Orders', features: ['list', 'create', 'edit', 'delete', 'dispatch', 'confirm-delivery', 'cancel', 'return'] },
@@ -263,6 +265,7 @@ module.exports = {
         { id: 'projects', features: ['list', 'create', 'edit', 'delete', 'members'] },
         { id: 'tasks', features: ['list', 'create', 'edit', 'delete', 'comments', 'status'] },
         { id: 'time-logs', features: ['list', 'create', 'delete'] },
+        { id: 'shifts', features: ['view'] },
         { id: 'expenses', features: ['list', 'create', 'submit'] },
         { id: 'reports', features: ['view'] },
         { id: 'tickets', features: ['list', 'create', 'status', 'resolve'] },

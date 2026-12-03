@@ -222,7 +222,7 @@ async function createProjectFromTemplate(req, templateId, input = {}) {
       deadline: taskDueDate,
       status: 'To Do',
       assignedTo: Array.isArray(input.assignedTo) && input.assignedTo.length ? [input.assignedTo[0]] : []
-    });
+    }, { system: true }); // CRM 3.81.0: automatic task, no hours / date popup
     createdTasks.push(task);
   }
 

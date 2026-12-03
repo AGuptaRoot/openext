@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 const { deriveTenantRole } = require('../utils/tenant-role.util');
 
 const TENANTS = 'plugin_openext_crm_suite_tenants';
@@ -20,21 +22,21 @@ module.exports = {
     const db = connection.db;
 
     const tenants = await ensureCollection(db, TENANTS);
-    await tenants.createIndex(
+    await ensureIndex(tenants, 
       { tenantId: 1 },
       { unique: true, name: 'tenants_tenant_id_unique' }
     );
 
     const memberships = await ensureCollection(db, MEMBERSHIPS);
-    await memberships.createIndex(
+    await ensureIndex(memberships, 
       { tenantId: 1, userId: 1 },
       { unique: true, name: 'tenant_memberships_tenant_user_unique' }
     );
-    await memberships.createIndex(
+    await ensureIndex(memberships, 
       { userId: 1, status: 1 },
       { name: 'tenant_memberships_user_status' }
     );
-    await memberships.createIndex(
+    await ensureIndex(memberships, 
       { tenantId: 1, role: 1, status: 1 },
       { name: 'tenant_memberships_tenant_role_status' }
     );

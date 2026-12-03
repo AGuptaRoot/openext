@@ -33,6 +33,41 @@ module.exports = function registerTasksRoutes(app) {
   /* Task Templates Routes (must precede /tasks/:id) */
   app.get('/tasks/templates', requirePermission('crm.tasks.read'), taskTemplateController.list);
   app.get('/tasks/templates/:id', requirePermission('crm.tasks.read'), taskTemplateController.get);
+
+  /* Task Due Date Change Requests & Approval */
+  const dueDateReqService = require('../services/task-due-date-request.service');
+  const sendDueDateErr = (res, err, fallback) => {
+    const status = Number(err && err.status) || 500;
+    return res.status(status).json({
+      success: false,
+      error: status >= 500 ? fallback : String((err && err.message) || fallback),
+      code: (err && err.code) || undefined
+    });
+  };
+  app.post('/tasks/due-date-requests/:requestId/review', requirePermission('crm.tasks.write'), async (req, res) => {
+    try {
+      const data = await dueDateReqService.reviewRequest(req, req.params.requestId, req.body || {});
+      res.json({ success: true, data });
+    } catch (err) {
+      sendDueDateErr(res, err, 'Failed to review due date change request');
+    }
+  });
+  app.get('/tasks/:id/due-date-requests', requirePermission('crm.tasks.read'), async (req, res) => {
+    try {
+      const data = await dueDateReqService.listForTask(req, req.params.id);
+      res.json({ success: true, data });
+    } catch (err) {
+      sendDueDateErr(res, err, 'Failed to load due date change requests');
+    }
+  });
+  app.post('/tasks/:id/due-date-requests', requireAnyPermission('crm.tasks.write', 'crm.tasks.read'), async (req, res) => {
+    try {
+      const data = await dueDateReqService.createRequest(req, req.params.id, req.body || {});
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      sendDueDateErr(res, err, 'Failed to submit due date change request');
+    }
+  });
   app.post(
     '/tasks/templates',
     requirePermission('crm.tasks.write'),

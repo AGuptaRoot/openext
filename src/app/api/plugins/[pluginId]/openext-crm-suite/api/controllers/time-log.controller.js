@@ -12,7 +12,8 @@ function sendError(res, error) {
   res.status(status).json({
     success: false,
     error: error.message || 'Time log operation failed',
-    details: error.details || []
+    details: error.details || [],
+    ...(typeof error.code === 'string' ? { code: error.code } : {})
   });
 }
 

@@ -1,0 +1,1 @@
+import{l as d,j as l,m as o}from"./mount-DVMpcFxr.js";var a={},t=o;Object.defineProperty(a,"__esModule",{value:!0});var e=a.default=void 0,r=t(d()),s=l;e=a.default=(0,r.default)((0,s.jsx)("path",{d:"M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z"}),"Download");export{e as d};

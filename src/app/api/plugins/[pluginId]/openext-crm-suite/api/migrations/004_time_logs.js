@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndex } = require('../utils/migration-index.util');
+
 const COLLECTION = 'plugin_openext_crm_suite_time_logs';
 
 async function ensureCollection(db, name) {
@@ -21,10 +23,10 @@ module.exports = {
 
     const db = connection.db;
     const timeLogs = await ensureCollection(db, COLLECTION);
-    await timeLogs.createIndex({ tenantId: 1, taskId: 1, workDate: -1 }, { name: 'time_logs_task_date' });
-    await timeLogs.createIndex({ tenantId: 1, projectId: 1, workDate: -1 }, { name: 'time_logs_project_date' });
-    await timeLogs.createIndex({ tenantId: 1, createdBy: 1, workDate: -1 }, { name: 'time_logs_user_date' });
-    await timeLogs.createIndex({ tenantId: 1, isBillable: 1, workDate: -1 }, { name: 'time_logs_billable_date' });
+    await ensureIndex(timeLogs, { tenantId: 1, taskId: 1, workDate: -1 }, { name: 'time_logs_task_date' });
+    await ensureIndex(timeLogs, { tenantId: 1, projectId: 1, workDate: -1 }, { name: 'time_logs_project_date' });
+    await ensureIndex(timeLogs, { tenantId: 1, createdBy: 1, workDate: -1 }, { name: 'time_logs_user_date' });
+    await ensureIndex(timeLogs, { tenantId: 1, isBillable: 1, workDate: -1 }, { name: 'time_logs_billable_date' });
 
     cms.logger.info('Migration 004: time logs collection ready');
   },
