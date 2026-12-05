@@ -1,0 +1,1 @@
+import{l,j as t,m as d}from"./mount-cgdLBuef.js";var e={},r=d;Object.defineProperty(e,"__esModule",{value:!0});var a=e.default=void 0,o=r(l()),s=t;a=e.default=(0,o.default)((0,s.jsx)("path",{d:"M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"}),"Check");export{a as d};

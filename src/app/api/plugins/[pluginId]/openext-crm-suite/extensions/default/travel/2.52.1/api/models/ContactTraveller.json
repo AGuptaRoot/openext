@@ -1,0 +1,15 @@
+{
+  "name": "ContactTraveller",
+  "label": "Contact traveller link",
+  "pluralLabel": "Contact traveller links",
+  "titleField": "relation",
+  "permissions": { "read": "crm.settings.manage", "write": "crm.settings.manage" },
+  "fields": {
+    "contact_id": { "type": "text", "label": "Contact", "required": true, "index": true },
+    "profile_id": { "type": "text", "label": "Traveller profile (the person)", "required": true, "index": true },
+    "link_key": { "type": "text", "label": "Contact and profile", "required": true, "unique": true },
+    "relation": { "type": "text", "label": "Relation to the contact" },
+    "relation_kind": { "type": "text", "label": "Relation list (family / company)" },
+    "last_lead_id": { "type": "text", "label": "Last lead" }
+  }
+}

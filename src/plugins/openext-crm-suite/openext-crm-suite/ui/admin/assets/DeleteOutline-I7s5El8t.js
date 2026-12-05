@@ -1,1 +1,0 @@
-import{l as t,j as l,m as d}from"./mount-DVMpcFxr.js";var e={},r=d;Object.defineProperty(e,"__esModule",{value:!0});var a=e.default=void 0,o=r(t()),u=l;a=e.default=(0,o.default)((0,u.jsx)("path",{d:"M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zM8 9h8v10H8zm7.5-5-1-1h-5l-1 1H5v2h14V4z"}),"DeleteOutline");export{a as d};

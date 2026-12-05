@@ -1,0 +1,1 @@
+import{l as r,m as a,n as t}from"./index-v_pdgHcR.js";var e={},o=t;Object.defineProperty(e,"__esModule",{value:!0});var u=e.default=void 0,l=o(r()),d=a();u=e.default=(0,l.default)((0,d.jsx)("path",{d:"M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z"}),"Download");export{u as d};

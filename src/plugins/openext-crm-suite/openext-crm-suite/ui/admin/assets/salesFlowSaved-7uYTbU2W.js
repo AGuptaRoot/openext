@@ -1,1 +1,0 @@
-import{c as a}from"./mount-DVMpcFxr.js";async function n(o,t){try{const e=o==="opportunity"?await a.salesFlowOpportunitySaved(t):await a.salesFlowQuotationSaved(t);return e.data&&e.data.ok===!1?e.data.message||"The extension did not accept the record.":null}catch(e){return e instanceof Error&&e.message?e.message:"The extension could not be reached."}}export{n};

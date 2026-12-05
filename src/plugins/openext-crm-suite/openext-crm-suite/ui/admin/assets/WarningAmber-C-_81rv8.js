@@ -1,1 +1,0 @@
-import{l as a,j as t,m as u}from"./index-CKZg_q8x.js";var e={},i=u;Object.defineProperty(e,"__esModule",{value:!0});var o=e.default=void 0,n=i(a()),r=t;o=e.default=(0,n.default)([(0,r.jsx)("path",{d:"M12 5.99 19.53 19H4.47zM12 2 1 21h22z"},"0"),(0,r.jsx)("path",{d:"M13 16h-2v2h2zm0-6h-2v5h2z"},"1")],"WarningAmber");export{o as d};

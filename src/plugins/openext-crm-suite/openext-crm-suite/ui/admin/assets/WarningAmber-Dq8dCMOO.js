@@ -1,1 +1,0 @@
-import{l as t,j as d,m as h}from"./mount-DVMpcFxr.js";var a={},o=h;Object.defineProperty(a,"__esModule",{value:!0});var e=a.default=void 0,s=o(t()),r=d;e=a.default=(0,s.default)([(0,r.jsx)("path",{d:"M12 5.99 19.53 19H4.47zM12 2 1 21h22z"},"0"),(0,r.jsx)("path",{d:"M13 16h-2v2h2zm0-6h-2v5h2z"},"1")],"WarningAmber");export{e as d};

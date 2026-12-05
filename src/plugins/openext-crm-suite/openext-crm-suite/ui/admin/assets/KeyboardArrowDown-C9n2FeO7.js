@@ -1,0 +1,1 @@
+import{l as r,j as d,m as o}from"./mount-cgdLBuef.js";var a={},l=o;Object.defineProperty(a,"__esModule",{value:!0});var e=a.default=void 0,t=l(r()),s=d;e=a.default=(0,t.default)((0,s.jsx)("path",{d:"M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"}),"KeyboardArrowDown");export{e as d};

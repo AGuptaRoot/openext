@@ -1,1 +1,0 @@
-import{l,j as t,m as d}from"./mount-DVMpcFxr.js";var a={},r=d;Object.defineProperty(a,"__esModule",{value:!0});var e=a.default=void 0,o=r(l()),u=t;e=a.default=(0,o.default)((0,u.jsx)("path",{d:"M22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2zm-2 0-8 5-8-5zm0 12H4V8l8 5 8-5z"}),"EmailOutlined");export{e as d};

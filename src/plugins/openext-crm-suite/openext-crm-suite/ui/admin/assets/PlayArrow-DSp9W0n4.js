@@ -1,1 +1,0 @@
-import{l as r,j as a,m as t}from"./index-CKZg_q8x.js";var e={},o=t;Object.defineProperty(e,"__esModule",{value:!0});var u=e.default=void 0,l=o(r()),i=a;u=e.default=(0,l.default)((0,i.jsx)("path",{d:"M8 5v14l11-7z"}),"PlayArrow");export{u as d};

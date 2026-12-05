@@ -1,0 +1,1 @@
+import{l as r,m as a,n as t}from"./index-v_pdgHcR.js";var e={},u=t;Object.defineProperty(e,"__esModule",{value:!0});var o=e.default=void 0,l=u(r()),i=a();o=e.default=(0,l.default)((0,i.jsx)("path",{d:"M8 5v14l11-7z"}),"PlayArrow");export{o as d};
